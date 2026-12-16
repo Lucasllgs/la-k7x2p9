@@ -280,6 +280,11 @@ aside{padding-bottom:env(safe-area-inset-bottom)}
 html.ios input:not([type=checkbox]):not([type=radio]),html.ios select,html.ios textarea{font-size:16px!important}
 html.ios .so-pc{display:none!important}
 html.ios,html.ios body{-webkit-touch-callout:none}html.ios input,html.ios textarea{-webkit-touch-callout:default}
+
+/* lista de sugestões própria (substitui o <datalist> nativo, que não aparece em alguns navegadores) */
+#ac-pop{position:fixed;z-index:2147483000;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.28);overflow:auto;padding:4px;display:none}
+#ac-pop div{padding:8px 12px;border-radius:7px;cursor:pointer;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ac-pop div.on,#ac-pop div:hover{background:var(--accent-soft);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -3796,6 +3801,42 @@ Object.assign(actions, {
 });
 setInterval(esperaCheck, 30000); setTimeout(esperaCheck, 5000);
 const _tickBase = notifTick; window.lancaulaTick = () => { _tickBase(); estArqAtualiza(); previsaoAutoCheck(); esperaCheck(); };
+/* lista de sugestões própria para campos com <datalist> (alunos, método de pagamento, conteúdo) */
+(() => {
+  const pop = document.createElement("div"); pop.id = "ac-pop"; let inp = null, itens = [], ativo = -1;
+  const norm = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const esconde = () => { pop.style.display = "none"; ativo = -1; };
+  const marca = () => [...pop.children].forEach((d, k) => d.classList.toggle("on", k === ativo));
+  function mostra() {
+    if (!inp) return; const dl = document.getElementById(inp.dataset.dl); if (!dl) return esconde();
+    const q = norm(inp.value.trim()), todos = [...dl.options].map(o => o.value);
+    itens = (q ? todos.filter(v => norm(v).includes(q)) : todos).filter(v => norm(v) !== q).slice(0, 60);
+    if (!itens.length) return esconde();
+    const host = inp.closest("dialog[open]") || document.body; if (pop.parentNode !== host) host.appendChild(pop);
+    pop.innerHTML = itens.map((v, k) => `<div data-k="${k}">${esc(v)}</div>`).join(""); pop.style.display = "block";
+    const r = inp.getBoundingClientRect(), abaixo = innerHeight - r.bottom - 10, acima = r.top - 10, h = Math.min(pop.scrollHeight + 10, 280);
+    const sobe = abaixo < Math.min(h, 160) && acima > abaixo; pop.style.left = r.left + "px"; pop.style.minWidth = r.width + "px";
+    pop.style.maxHeight = Math.max(80, Math.min(280, sobe ? acima : abaixo)) + "px";
+    pop.style.top = sobe ? Math.max(8, r.top - Math.min(h, acima) - 2) + "px" : r.bottom + 2 + "px"; ativo = -1;
+  }
+  function escolhe(v) { if (!inp) return; inp.value = v; esconde(); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
+  document.addEventListener("focusin", e => {
+    const t = e.target; if (!(t instanceof HTMLInputElement)) return;
+    if (t.hasAttribute("list")) { t.dataset.dl = t.getAttribute("list"); t.removeAttribute("list"); }
+    if (!t.dataset.dl) { if (t !== inp) esconde(); return; } inp = t; t.setAttribute("autocomplete", "off"); mostra();
+  });
+  document.addEventListener("input", e => { if (e.target === inp) mostra(); });
+  document.addEventListener("click", e => { if (e.target === inp) mostra(); });
+  document.addEventListener("focusout", e => { if (e.target === inp) setTimeout(() => { if (document.activeElement !== inp) esconde(); }, 120); });
+  pop.addEventListener("mousedown", e => { e.preventDefault(); const d = e.target.closest("div[data-k]"); if (d) escolhe(itens[+d.dataset.k]); });
+  document.addEventListener("keydown", e => {
+    if (!inp || pop.style.display === "none" || e.target !== inp) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); ativo = (ativo + (e.key === "ArrowDown" ? 1 : -1) + itens.length) % itens.length; marca(); pop.children[ativo]?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter" && ativo >= 0) { e.preventDefault(); e.stopPropagation(); escolhe(itens[ativo]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); esconde(); }
+  }, true);
+  addEventListener("resize", esconde); document.addEventListener("scroll", e => { if (!pop.contains(e.target)) esconde(); }, true);
+})();
 /* app instalado (PWA): cache offline e atualização automática. Só quando servido por https (ex.: GitHub Pages); não roda no Windows, Linux nem Android. */
 try {
   if ("serviceWorker" in navigator && location.protocol === "https:" && !window.AndroidBridge && !window.lancaulaGravarArq) {
